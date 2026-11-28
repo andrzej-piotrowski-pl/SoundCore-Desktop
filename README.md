@@ -40,6 +40,13 @@
 
 SoundCore-Desktop supports the following Soundcore models. The model ID is the value used in `config.toml` (`model = "..."`).
 
+> **Verified on real hardware:** Soundcore **Liberty 5 Pro Max** (`SoundcoreD1204`),
+> on **Linux / GNOME Wayland** — connect, battery (L / R / case), live state
+> streaming, tray, and window all confirmed working.
+> Every other model in the table is supported by the protocol layer but has
+> **not** been tested here, and **Windows and macOS are currently untested**
+> by this fork. Reports from other devices and platforms are welcome.
+
 | Device | Model ID |
 |--------|----------|
 | Soundcore Q20I | `SoundcoreA3004` |
@@ -99,6 +106,26 @@ If your device is not listed, open **Protocol Lab** from Settings, capture its t
 - Problem: Soundcore device settings are often locked behind the mobile app, so desktop users lose access to gaming mode, ANC, or EQ profiles when the device reconnects.
 - Goal: Keep Soundcore device preferences consistent by mirroring the device's own settings into a native desktop tray utility.
 - Outcome: A small tray app that shows live device settings at connect, offers quick controls, and removes the need to use the official phone app.
+
+### Where this is heading
+
+The direction is **open and incremental**: every control the earbuds already
+expose over their own protocol should be reachable from the desktop, without a
+phone and without a vendor account.
+
+- **Open by default** — GPL-3.0, no telemetry, no account, protocol work shared
+  upstream with [OpenSCQ30](https://github.com/Oppzippy/OpenSCQ30).
+- **Widen device coverage** — the protocol layer already knows many models; the
+  gap is verification on real hardware. Captures from untested devices are the
+  most useful contribution.
+- **Deepen per-device features** — several capabilities (button mapping, auto
+  power-off, in-ear detection, prompt language) exist in the protocol layer but
+  are not yet wired up for every model.
+- **Make Linux a first-class target** — see the hardware note under
+  [Supported Devices](#supported-devices).
+
+Unknown packets the device sends are logged rather than silently dropped, so
+unexplained traffic is a starting point for the next feature rather than noise.
 
 ## Project Structure
 
