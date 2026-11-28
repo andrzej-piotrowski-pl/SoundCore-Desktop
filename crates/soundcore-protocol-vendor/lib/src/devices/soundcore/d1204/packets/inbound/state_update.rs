@@ -10,7 +10,8 @@ use crate::devices::soundcore::{
         macros::state_update_packet_module,
         packet::{self, Command, inbound::FromPacketBody, outbound::ToPacket},
         structures::{
-            BatteryLevel, CaseBatteryLevel, DualBattery, EqualizerConfiguration, IsBatteryCharging,
+            BatteryLevel, CaseBatteryLevel, DualBattery, DualFirmwareVersion,
+            EqualizerConfiguration, FirmwareVersion, IsBatteryCharging, SerialNumber,
             SingleBattery, TwsStatus, VolumeAdjustments,
         },
     },
@@ -41,6 +42,9 @@ pub struct D1204StateUpdatePacket {
     pub sound_modes: d1204::structures::SoundModes,
     pub spatial_audio: d1204::structures::SpatialAudio,
     pub equalizer_configuration: EqualizerConfiguration<1, 8, -120, 134, 1>,
+    pub firmware_version_left: Option<FirmwareVersion>,
+    pub firmware_version_right: Option<FirmwareVersion>,
+    pub serial_number: SerialNumber,
 }
 
 impl Default for D1204StateUpdatePacket {
@@ -52,6 +56,24 @@ impl Default for D1204StateUpdatePacket {
             sound_modes: Default::default(),
             spatial_audio: Default::default(),
             equalizer_configuration: Default::default(),
+            firmware_version_left: None,
+            firmware_version_right: None,
+            serial_number: SerialNumber::default(),
+        }
+    }
+}
+
+impl D1204StateUpdatePacket {
+    /// Tags 5 and 6 arrive as independent TLV records, one per earbud, so each
+    /// side is tracked separately and only folded into the shared
+    /// `DualFirmwareVersion` shape here. The state field is not optional, so a
+    /// packet carrying neither tag falls back to the default.
+    pub fn dual_firmware_version(&self) -> DualFirmwareVersion {
+        match (self.firmware_version_left, self.firmware_version_right) {
+            (Some(left), Some(right)) => DualFirmwareVersion::Both { left, right },
+            (Some(left), None) => DualFirmwareVersion::LeftOnly(left),
+            (None, Some(right)) => DualFirmwareVersion::RightOnly(right),
+            (None, None) => DualFirmwareVersion::default(),
         }
     }
 }
@@ -86,6 +108,27 @@ fn apply_tlv<'a, E: ParseError<&'a [u8]> + ContextError<&'a [u8]>>(
         }
         3 => apply_battery_side(&mut packet.battery.left, tlv.value),
         4 => apply_battery_side(&mut packet.battery.right, tlv.value),
+        // Tags 5 and 6 are the per-earbud firmware, 5 ASCII bytes in "MM.mm"
+        // form - captured from a Liberty 5 Pro Max as 5 = 6 = "05.54".
+        5 => {
+            if let Ok((_, version)) = FirmwareVersion::take::<E>(tlv.value) {
+                packet.firmware_version_left = Some(version);
+            }
+        }
+        6 => {
+            if let Ok((_, version)) = FirmwareVersion::take::<E>(tlv.value) {
+                packet.firmware_version_right = Some(version);
+            }
+        }
+        // Tag 7 is 17 bytes: 16 ASCII serial characters plus a NUL terminator
+        // ("1204007F1D4ED5C8\0"). SerialNumber::take demands exactly 16
+        // alphanumeric bytes and rejects the NUL, so cut at the first zero.
+        7 => {
+            let trimmed = tlv.value.split(|byte| *byte == 0).next().unwrap_or_default();
+            if let Ok((_, serial_number)) = SerialNumber::take::<E>(trimmed) {
+                packet.serial_number = serial_number;
+            }
+        }
         8 => {
             if let Some(&value) = tlv.value.last() {
                 packet.case_battery_level = CaseBatteryLevel(BatteryLevel(value.min(100)));
