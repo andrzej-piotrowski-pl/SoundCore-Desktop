@@ -2,6 +2,10 @@
 name = "soundcore-desktop"
 version = "2.1.0"
 edition = "2024"
+authors = [
+    "pamod-madubashana <pamod.main@gmail.com>",
+    "Andrzej <andrzej@thakaamed.com>",
+]
 license = "GPL-3.0-or-later"
 description = "Cross-platform desktop tray app that mirrors Soundcore earbud settings (gaming mode, ANC, EQ) — fetch-only on connect, live single-setting controls from the tray. Windows & Linux."
 build = "build.rs"
@@ -12,7 +16,16 @@ path = "src/main.rs"
 
 [dependencies]
 gpui = { git = "https://github.com/zed-industries/zed", features = ["hot-reload"] }
-gpui_platform = { git = "https://github.com/zed-industries/zed" }
+# `wayland`/`x11` are opt-in in gpui_platform. Without at least one, gpui_linux
+# builds with no display backend: windows are never mapped, no display library
+# is even loaded, and the app runs headless with an unreachable UI.
+#
+# `x11` is deliberately not enabled: it additionally needs libxkbcommon-x11-dev,
+# which is not a build dependency we want to require. Add it back (together with
+# that package) if an X11 session must be supported.
+gpui_platform = { git = "https://github.com/zed-industries/zed", features = [
+    "wayland",
+] }
 tray-icon = { version = "0.26", default-features = false, features = ["ksni"] }
 png = "0.18"
 image = { version = "0.25", default-features = false, features = ["png"] }
