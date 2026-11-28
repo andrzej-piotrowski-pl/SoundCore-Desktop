@@ -2,6 +2,10 @@
 name = "soundcore-desktop"
 version = "2.1.0"
 edition = "2024"
+authors = [
+    "pamod-madubashana <pamod.main@gmail.com>",
+    "Andrzej <andrzej@thakaamed.com>",
+]
 license = "GPL-3.0-or-later"
 description = "Cross-platform desktop tray app that mirrors Soundcore earbud settings (gaming mode, ANC, EQ) — fetch-only on connect, live single-setting controls from the tray. Windows & Linux."
 build = "build.rs"
