@@ -759,6 +759,37 @@ pub fn quit_app(cx: &mut App) {
     cx.quit();
 }
 
+/// Where `init_logging` writes the rolling log.
+fn log_file_path() -> Option<PathBuf> {
+    crate::config::resolve_path(None)
+        .parent()
+        .map(|dir| dir.join("soundcore.log"))
+}
+
+/// Open the log in the system's default handler.
+///
+/// Diagnosing a stuck worker means reading the log, and the path is not
+/// obvious - it sits next to the config file, not in the working directory.
+pub fn open_log_file() {
+    let Some(path) = log_file_path() else {
+        tracing::warn!("open log: could not resolve log path");
+        return;
+    };
+    if !path.exists() {
+        tracing::warn!("open log: {} does not exist yet", path.display());
+        return;
+    }
+    let opener = match std::env::consts::OS {
+        "windows" => "explorer",
+        "macos" => "open",
+        _ => "xdg-open",
+    };
+    match std::process::Command::new(opener).arg(&path).spawn() {
+        Ok(_) => tracing::info!("open log: {}", path.display()),
+        Err(err) => tracing::warn!("open log: {opener} failed: {err:#}"),
+    }
+}
+
 /// Relaunch the app: start a fresh copy of this executable, then quit.
 ///
 /// The worker can end up stuck against a stale Bluetooth link - a suspend/
@@ -1078,14 +1109,20 @@ fn setup_tray(cx: &mut App) {
 
     let menu = Menu::new();
     let open = MenuItem::with_id("open", "Open", true, None);
+    let reconnect = MenuItem::with_id("reconnect", "Reconnect device", true, None);
+    let open_log = MenuItem::with_id("open_log", "Open log", true, None);
     let restart = MenuItem::with_id("restart", "Restart", true, None);
     let quit = MenuItem::with_id("quit", "Quit", true, None);
     let open_id = open.id().clone();
+    let reconnect_id = reconnect.id().clone();
+    let open_log_id = open_log.id().clone();
     let restart_id = restart.id().clone();
     let quit_id = quit.id().clone();
     if let Err(err) = menu
         .append(&open)
+        .and_then(|_| menu.append(&reconnect))
         .and_then(|_| menu.append(&PredefinedMenuItem::separator()))
+        .and_then(|_| menu.append(&open_log))
         .and_then(|_| menu.append(&restart))
         .and_then(|_| menu.append(&quit))
     {
@@ -1113,6 +1150,8 @@ fn setup_tray(cx: &mut App) {
     // queue, so try_recv will see them after a short delay.
     // Keep `tray` alive inside the task (TrayIcon is !Send on Windows).
     let open_id = open_id;
+    let reconnect_id = reconnect_id;
+    let open_log_id = open_log_id;
     let restart_id = restart_id;
     let quit_id = quit_id;
     cx.spawn(async move |cx| {
@@ -1137,6 +1176,12 @@ fn setup_tray(cx: &mut App) {
             while let Ok(ev) = MenuEvent::receiver().try_recv() {
                 if ev.id == open_id {
                     toggle = true;
+                } else if ev.id == reconnect_id {
+                    // Handled inline: the worker owns the Bluetooth session,
+                    // so this needs no GPUI context.
+                    let _ = state().worker.tx.send(Command::Reconnect);
+                } else if ev.id == open_log_id {
+                    open_log_file();
                 } else if ev.id == restart_id {
                     restart = true;
                 } else if ev.id == quit_id {

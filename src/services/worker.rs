@@ -170,6 +170,8 @@ pub enum Command {
         mac: MacAddr6,
         model: DeviceModel,
     },
+    /// Ask BlueZ to re-establish the ACL link to every configured device.
+    Reconnect,
     Quit,
 }
 
@@ -334,6 +336,21 @@ async fn run(
                             Err(err) => set_device_state(&state, mac, |s| {
                                 s.message = format!("pair failed: {err}");
                             }),
+                        }
+                    }
+                    Command::Reconnect => {
+                        // Every configured device: the user reaches for this
+                        // when "it stopped working", not per-device.
+                        let macs = config
+                            .devices
+                            .iter()
+                            .filter_map(|device| MacAddr6::from_str(device.mac_address.trim()).ok())
+                            .collect::<Vec<_>>();
+                        if macs.is_empty() {
+                            info!("reconnect: no configured devices");
+                        }
+                        for mac in macs {
+                            reconnect_link(mac).await;
                         }
                     }
                     Command::Quit => {
@@ -824,6 +841,57 @@ async fn is_device_still_connected(mac: MacAddr6) -> bool {
     .await
     .unwrap_or(true)
 }
+
+/// Ask BlueZ to bring the ACL link to `mac` back up.
+///
+/// The connect loop only ever attaches to a link the OS has already
+/// established, so when one dies underneath it - a suspend/resume cycle resets
+/// the RFCOMM socket - it retries the vendor channel against a dead link and
+/// gets `br-connection-refused` indefinitely. This is the piece it cannot do
+/// for itself: the equivalent of `bluetoothctl connect`, which clears that
+/// state immediately.
+///
+/// Best-effort. Errors are logged, not surfaced: the device may simply be out
+/// of range or asleep, and the connect loop keeps its own backoff either way.
+#[cfg(target_os = "linux")]
+async fn reconnect_link(mac: MacAddr6) {
+    let session = match SESSION.get_or_try_init(|| bluer::Session::new()).await {
+        Ok(session) => session,
+        Err(err) => {
+            warn!("reconnect: bluer session unavailable: {err}");
+            return;
+        }
+    };
+    let adapter_names = match session.adapter_names().await {
+        Ok(names) => names,
+        Err(err) => {
+            warn!("reconnect: failed to list bluetooth adapters: {err}");
+            return;
+        }
+    };
+    for name in adapter_names {
+        let Ok(adapter) = session.adapter(&name) else {
+            continue;
+        };
+        let Ok(device) = adapter.device(mac.into()) else {
+            continue;
+        };
+        if device.is_connected().await.unwrap_or(false) {
+            info!("reconnect: {mac} already linked on {name}");
+            return;
+        }
+        match device.connect().await {
+            Ok(()) => {
+                info!("reconnect: {mac} linked on {name}");
+                return;
+            }
+            Err(err) => warn!("reconnect: {mac} on {name} failed: {err}"),
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn reconnect_link(_mac: MacAddr6) {}
 
 /// Linux: BlueZ connection state via bluer (D-Bus property reads, no RFCOMM
 /// I/O), mirroring the multi-adapter lookup in OpenSCQ30's linux backend.
