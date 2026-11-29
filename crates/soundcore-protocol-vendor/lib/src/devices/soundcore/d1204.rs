@@ -34,8 +34,9 @@ soundcore_device!(
         builder.d1204_spatial_audio();
         builder.d1204_equalizer().await;
         // Read-only Information rows in CategoryId::DeviceInformation, fed
-        // entirely from TLV tags 5/6/7 of the Command([1,1]) state packet.
+        // entirely from TLV tags 5/6/7/9 of the Command([1,1]) state packet.
         builder.serial_number_and_dual_firmware_version();
+        builder.d1204_case_firmware_version();
     },
     {
         HashMap::from([(

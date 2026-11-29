@@ -9,8 +9,17 @@ use crate::devices::soundcore::common::{
     macros::sound_mode_enum,
     modules::sound_modes_v2::ToPacketBody,
     packet::{self, inbound::FromPacketBody, parsing::take_bool},
-    structures::WindNoise,
+    structures::{FirmwareVersion, WindNoise},
 };
+
+/// The charging case reports its own firmware in TLV tag 9, in the same
+/// "MM.mm" ASCII form as the earbuds (captured as "01.48").
+///
+/// It needs its own newtype because state lookup is keyed by type: a bare
+/// `FirmwareVersion` would be indistinguishable from the earbuds' versions and
+/// `Has` could not tell which one to return.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct CaseFirmwareVersion(pub FirmwareVersion);
 
 sound_mode_enum!(
     pub enum AmbientSoundMode {

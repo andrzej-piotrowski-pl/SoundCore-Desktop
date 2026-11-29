@@ -1,5 +1,55 @@
 # Changelog
 
+## 2.3.0 — 2026-11-29
+
+Audio-focused release. Adds the full EQ preset table and completes the
+Device Information rows.
+
+> **Not tested on hardware.** The earbuds were unreachable
+> (`br-connection-page-timeout`) for most of this work. The protocol test
+> suite passes (249), and the preset table was verified structurally, but the
+> new rows and most presets were not seen on a live device. Specifics below.
+
+### Fixed
+
+- **EQ presets were wrong** (`c075b8a`). The D1204 table was a four-entry
+  stub with two defects:
+  - **Wrong ids.** `Classical` sat at id 3, which every other Soundcore model
+    uses for `BassReducer` — so choosing "Classical" asked the earbuds for a
+    bass cut. Canonical numbering puts it at 4.
+  - **Wrong gains.** `Acoustic` was `[10, 40, 0, 0, 0, 0, 0, 0]` against a
+    canonical `[40, 10, 20, 20, 40, 40, 40, 20]` — first two swapped, rest
+    flat.
+
+  Replaced with the canonical table shared across ~20 models: **22 presets**
+  (ids 0–21) with correct gains. `BassBooster` keeps id 2; the Space-series
+  `0x7e7e` is a per-model quirk, not a general rule.
+
+### Added
+
+- Charging-case firmware (TLV tag 9) as a read-only Device Information row,
+  completing the identity set alongside serial and per-earbud firmware.
+- Read-only rows for state the device already reported but never surfaced:
+  adaptive ANC sensitivity level (tag 37 high nibble), environment detection
+  (tag 36 byte 1), and spatial effect mode — Fixed vs Head Tracking
+  (tag 44 byte 1). All reuse existing SettingIds, so no new i18n keys.
+
+### Verification
+
+- `cargo test --lib` on the protocol crate: **249 passed, 0 failed.**
+- Preset table checked structurally: 22 entries, contiguous unique ids 0–21,
+  `Classical` = 4, `BassReducer` = 3.
+- Preset ids 0–4 are corroborated by a live capture that caught the device
+  reporting id 4 while the app defined only 0–3.
+
+Not verified:
+
+- Preset ids 5–21 follow the shared table but were not individually confirmed
+  on a Liberty 5 Pro Max. A wrong id yields a wrong EQ curve — audio-only and
+  reversible by picking another preset.
+- The new Device Information rows were not seen rendering on hardware.
+- Windows: not built, not run.
+
 ## 2.2.0 — 2026-11-29
 
 Current main working build on Linux, installed to `/usr/bin/soundcore-desktop`

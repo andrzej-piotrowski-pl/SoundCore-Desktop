@@ -45,6 +45,7 @@ pub struct D1204StateUpdatePacket {
     pub firmware_version_left: Option<FirmwareVersion>,
     pub firmware_version_right: Option<FirmwareVersion>,
     pub serial_number: SerialNumber,
+    pub case_firmware_version: d1204::structures::CaseFirmwareVersion,
 }
 
 impl Default for D1204StateUpdatePacket {
@@ -59,6 +60,7 @@ impl Default for D1204StateUpdatePacket {
             firmware_version_left: None,
             firmware_version_right: None,
             serial_number: SerialNumber::default(),
+            case_firmware_version: Default::default(),
         }
     }
 }
@@ -131,6 +133,13 @@ fn apply_tlv<'a, E: ParseError<&'a [u8]> + ContextError<&'a [u8]>>(
             let trimmed = tlv.value.split(|byte| *byte == 0).next().unwrap_or_default();
             if let Ok((_, serial_number)) = SerialNumber::take::<E>(trimmed) {
                 packet.serial_number = serial_number;
+            }
+        }
+        // Tag 9 is the charging case's own firmware, same "MM.mm" encoding as
+        // tags 5 and 6. Captured as "01.48".
+        9 => {
+            if let Ok((_, version)) = FirmwareVersion::take::<E>(tlv.value) {
+                packet.case_firmware_version = d1204::structures::CaseFirmwareVersion(version);
             }
         }
         8 => {

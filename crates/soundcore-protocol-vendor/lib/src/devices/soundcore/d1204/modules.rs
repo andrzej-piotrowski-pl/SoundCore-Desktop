@@ -1,3 +1,4 @@
+mod case_firmware_version;
 mod dual_connections_status;
 mod equalizer;
 mod sound_modes;
@@ -30,8 +31,14 @@ impl SoundcoreDeviceBuilder<D1204State> {
         self.module_collection().add_d1204_sound_modes(packet_io);
     }
 
-    /// Log-only handler for the unsolicited multipoint notification. Keeps a
-    /// packet the device sends constantly out of the unhandled-packet warnings.
+    /// Charging-case firmware as a read-only Device Information row.
+    pub fn d1204_case_firmware_version(&mut self) {
+        self.module_collection().add_d1204_case_firmware_version();
+    }
+
+    /// Log-only handler for the constant unsolicited 0x0b02 push. Keeps a
+    /// packet the device sends continuously out of the unhandled-packet
+    /// warnings, where it would bury genuinely unknown traffic.
     pub fn d1204_dual_connections_status(&mut self) {
         self.module_collection().packet_handlers.set_handler(
             dual_connections_status::DualConnectionsStatusPacketHandler::COMMAND,
