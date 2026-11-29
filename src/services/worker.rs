@@ -218,8 +218,9 @@ impl DeviceTasks {
     }
 }
 
-/// How often the worker writes its liveness line.
-const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(60);
+/// How often the worker writes its liveness line. Short enough that "is it
+/// stuck?" is answerable in one glance rather than a minute's wait.
+const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(20);
 
 /// Periodic one-line status for the log file.
 ///
@@ -237,13 +238,17 @@ fn spawn_heartbeat(state: Arc<SharedState>) {
     tokio::spawn(async move {
         let started = std::time::Instant::now();
         let mut ticker = tokio::time::interval(HEARTBEAT_INTERVAL);
-        ticker.tick().await; // interval fires immediately; skip that one
+        // The first tick fires immediately and is kept: a freshly started app
+        // would otherwise show nothing for a full minute, which is exactly
+        // when someone is looking to see whether it came up at all.
         loop {
             ticker.tick().await;
             let summary = {
                 let devices = state.devices.lock().unwrap();
                 if devices.is_empty() {
-                    "no devices configured".to_string()
+                    // Empty at startup before the per-device tasks register,
+                    // and whenever nothing is configured. Do not claim which.
+                    "no device state yet".to_string()
                 } else {
                     devices
                         .iter()
