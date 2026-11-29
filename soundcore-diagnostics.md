@@ -2,7 +2,7 @@
 
 ## App
 
-- version: 2.1.0
+- version: 2.2.0
 - build: debug
 - os: linux
 - arch: x86_64

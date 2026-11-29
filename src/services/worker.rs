@@ -895,8 +895,13 @@ async fn reconnect_link(mac: MacAddr6) {
     }
 }
 
+/// No BlueZ equivalent elsewhere yet, so this is a stub - but it warns rather
+/// than succeeding silently. The Reconnect button is offered on every platform
+/// and would otherwise look broken with nothing in the log to explain it.
 #[cfg(not(target_os = "linux"))]
-async fn reconnect_link(_mac: MacAddr6) {}
+async fn reconnect_link(mac: MacAddr6) {
+    warn!("reconnect: not implemented on this platform, {mac} left untouched");
+}
 
 /// Linux: BlueZ connection state via bluer (D-Bus property reads, no RFCOMM
 /// I/O), mirroring the multi-adapter lookup in OpenSCQ30's linux backend.

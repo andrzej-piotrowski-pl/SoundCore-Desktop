@@ -854,6 +854,35 @@ pub fn export_diagnostics() {
     open_path(&path);
 }
 
+/// Warn when the session has no display backend this build can drive.
+///
+/// Only the `wayland` gpui feature is enabled (x11 additionally needs
+/// libxkbcommon-x11-dev). On an X11-only session gpui silently falls back to a
+/// headless connection: windows are "opened" successfully and simply never
+/// drawn, so `open_main_window` returns Ok and nothing in the log explains why
+/// the UI never appears. That exact silence cost a long debugging session
+/// already - say it out loud instead.
+fn warn_if_display_backend_missing() {
+    if cfg!(not(target_os = "linux")) {
+        return;
+    }
+    let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
+    let x11 = std::env::var_os("DISPLAY").is_some();
+    if !wayland && x11 {
+        tracing::error!(
+            "this build supports Wayland only, but the session looks like X11 \
+             (WAYLAND_DISPLAY unset, DISPLAY set). The tray will work and the \
+             window will NOT appear. Rebuild with the gpui_platform \"x11\" \
+             feature (needs libxkbcommon-x11-dev) or use a Wayland session."
+        );
+    } else if !wayland && !x11 {
+        tracing::error!(
+            "no WAYLAND_DISPLAY and no DISPLAY: no graphical session detected, \
+             the window will not appear."
+        );
+    }
+}
+
 /// Where `init_logging` writes the rolling log.
 fn log_file_path() -> Option<PathBuf> {
     crate::config::resolve_path(None)
@@ -1518,6 +1547,7 @@ pub fn run() {
 
     updater::cleanup_old_exe();
 
+    warn_if_display_backend_missing();
     gpui_platform::application().run(|cx: &mut App| {
         spawn_auto_detect(cx);
         setup_tray(cx);
@@ -1648,5 +1678,16 @@ fn init_logging() {
 }
 
 fn main() {
+    // Answer --version before anything else starts. Without this the flag was
+    // silently ignored and the app booted as normal, which makes "which build
+    // is installed?" unanswerable from the outside - the only way to tell two
+    // builds apart was the binary's mtime.
+    if std::env::args()
+        .skip(1)
+        .any(|a| a == "--version" || a == "-V")
+    {
+        println!("{} {}", env!("CARGO_PKG_NAME"), get_version());
+        return;
+    }
     run();
 }
