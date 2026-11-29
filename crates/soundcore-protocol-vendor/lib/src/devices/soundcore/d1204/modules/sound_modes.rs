@@ -24,6 +24,8 @@ enum_subset! {
         ManualTransparency,
         WindNoiseSuppression,
         AdaptiveNoiseCanceling,
+        AdaptiveNoiseCancelingSensitivityLevel,
+        EnvironmentDetection,
     }
 }
 

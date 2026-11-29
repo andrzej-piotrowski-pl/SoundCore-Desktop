@@ -162,6 +162,12 @@ fn maintenance_rows() -> Vec<gpui::Stateful<gpui::Div>> {
             |_cx| crate::open_log_file(),
         ),
         action_button(
+            "settings-diagnostics",
+            "Export diagnostics",
+            "Write a shareable report of app, system and device state",
+            |_cx| crate::export_diagnostics(),
+        ),
+        action_button(
             "settings-restart",
             "Restart app",
             "Relaunch if the app stops responding",

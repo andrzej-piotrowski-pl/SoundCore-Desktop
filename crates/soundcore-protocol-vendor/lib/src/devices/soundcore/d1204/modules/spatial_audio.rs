@@ -22,6 +22,7 @@ enum_subset! {
     enum SpatialAudioSetting {
         SpatialAudio,
         SpatialAudioMode,
+        SpatialAudioMusicMode,
     }
 }
 

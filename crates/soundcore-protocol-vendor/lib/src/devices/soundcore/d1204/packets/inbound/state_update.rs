@@ -84,7 +84,11 @@ fn scaled_battery(raw: u8) -> u8 {
 
 fn apply_battery_side(side: &mut SingleBattery, value: &[u8]) {
     if let Some(&charging) = value.first() {
-        side.is_charging = if charging == 1 {
+        // Any non-zero flag means charging. This was `== 1`, which missed the
+        // 0x80 the earbuds report while sitting in the case - charging showed
+        // as "No" for the whole time they were on charge. Captured as
+        // tag 3 = [0x80, 0x64].
+        side.is_charging = if charging != 0 {
             IsBatteryCharging::Yes
         } else {
             IsBatteryCharging::No

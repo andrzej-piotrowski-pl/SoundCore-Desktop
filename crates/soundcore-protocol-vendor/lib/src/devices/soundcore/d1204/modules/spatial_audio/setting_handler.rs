@@ -1,11 +1,12 @@
 use async_trait::async_trait;
+use openscq30_i18n::Translate;
 use openscq30_lib_has::Has;
 use strum::IntoEnumIterator;
 
 use crate::{
     api::settings::{Setting, SettingId, Value},
     devices::soundcore::{
-        common::settings_manager::{SettingHandler, SettingHandlerResult},
+        common::settings_manager::{SettingHandler, SettingHandlerError, SettingHandlerResult},
         d1204::structures::SpatialAudio,
     },
 };
@@ -34,6 +35,12 @@ where
             SpatialAudioSetting::SpatialAudioMode => Some(Setting::select_from_enum_all_variants(
                 spatial_audio.sound_mode,
             )),
+            // Tag 44 byte 1: Fixed vs HeadTracking. Read-only here - this
+            // reports which effect the earbuds are applying, not a control.
+            SpatialAudioSetting::SpatialAudioMusicMode => Some(Setting::Information {
+                value: <&'static str>::from(spatial_audio.effect_mode).to_owned(),
+                translated_value: spatial_audio.effect_mode.translate(),
+            }),
         }
     }
 
@@ -53,6 +60,9 @@ where
             }
             SpatialAudioSetting::SpatialAudioMode => {
                 spatial_audio.sound_mode = value.try_as_enum_variant()?;
+            }
+            SpatialAudioSetting::SpatialAudioMusicMode => {
+                return Err(SettingHandlerError::ReadOnly);
             }
         }
         Ok(())
