@@ -759,6 +759,40 @@ pub fn quit_app(cx: &mut App) {
     cx.quit();
 }
 
+/// Relaunch the app: start a fresh copy of this executable, then quit.
+///
+/// The worker can end up stuck against a stale Bluetooth link - a suspend/
+/// resume cycle kills the RFCOMM socket, and the app only ever attaches to a
+/// link the OS has already established, so it cannot always recover on its
+/// own. Restarting is the reliable way out, and offering it from the tray
+/// saves hunting for the process.
+///
+/// No arguments and no shell are involved: the path comes from
+/// `current_exe()`. The child's stdio is detached so it is not tied to this
+/// process's terminal; once we exit it is reparented to init and keeps
+/// running. If the spawn fails we stay up rather than quitting into nothing.
+pub fn restart_app(cx: &mut App) {
+    let exe = match std::env::current_exe() {
+        Ok(exe) => exe,
+        Err(err) => {
+            tracing::error!("restart: cannot locate current executable: {err:#}");
+            return;
+        }
+    };
+    let spawned = std::process::Command::new(&exe)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    match spawned {
+        Ok(child) => {
+            tracing::info!("restart: spawned replacement pid {}", child.id());
+            quit_app(cx);
+        }
+        Err(err) => tracing::error!("restart: failed to spawn {}: {err:#}", exe.display()),
+    }
+}
+
 // ---- updater ----
 
 pub fn check_update(state: &AppState) -> Result<updater::UpdateInfo, String> {
@@ -1044,12 +1078,15 @@ fn setup_tray(cx: &mut App) {
 
     let menu = Menu::new();
     let open = MenuItem::with_id("open", "Open", true, None);
+    let restart = MenuItem::with_id("restart", "Restart", true, None);
     let quit = MenuItem::with_id("quit", "Quit", true, None);
     let open_id = open.id().clone();
+    let restart_id = restart.id().clone();
     let quit_id = quit.id().clone();
     if let Err(err) = menu
         .append(&open)
         .and_then(|_| menu.append(&PredefinedMenuItem::separator()))
+        .and_then(|_| menu.append(&restart))
         .and_then(|_| menu.append(&quit))
     {
         tracing::warn!("failed to build tray menu: {err}");
@@ -1076,6 +1113,7 @@ fn setup_tray(cx: &mut App) {
     // queue, so try_recv will see them after a short delay.
     // Keep `tray` alive inside the task (TrayIcon is !Send on Windows).
     let open_id = open_id;
+    let restart_id = restart_id;
     let quit_id = quit_id;
     cx.spawn(async move |cx| {
         let _keep_alive = &tray;
@@ -1085,6 +1123,7 @@ fn setup_tray(cx: &mut App) {
                 .await;
             let mut toggle = false;
             let mut quit = false;
+            let mut restart = false;
             while let Ok(ev) = tray_icon::TrayIconEvent::receiver().try_recv() {
                 if let tray_icon::TrayIconEvent::Click {
                     button: tray_icon::MouseButton::Left,
@@ -1098,14 +1137,18 @@ fn setup_tray(cx: &mut App) {
             while let Ok(ev) = MenuEvent::receiver().try_recv() {
                 if ev.id == open_id {
                     toggle = true;
+                } else if ev.id == restart_id {
+                    restart = true;
                 } else if ev.id == quit_id {
                     quit = true;
                 }
             }
-            if toggle || quit {
+            if toggle || quit || restart {
                 let _ = cx.update(|cx| {
                     if quit {
                         quit_app(cx);
+                    } else if restart {
+                        restart_app(cx);
                     } else if toggle {
                         toggle_window(cx);
                     }
