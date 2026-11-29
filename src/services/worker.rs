@@ -216,11 +216,61 @@ impl DeviceTasks {
     }
 }
 
+/// How often the worker writes its liveness line.
+const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(60);
+
+/// Periodic one-line status for the log file.
+///
+/// The worker spends almost all its time parked - waiting on a device command,
+/// on a reconnect backoff, or inside a connected session - so a quiet log is
+/// normal and says nothing about whether the process is healthy. This gives
+/// the log a pulse: if `heartbeat` lines stop arriving while the process is
+/// still up, the worker runtime is wedged and restarting the app is warranted.
+/// It ticks independently of any device, so it keeps reporting with nothing
+/// connected.
+///
+/// Note it only covers the worker runtime. The GPUI main thread can hang
+/// separately, and these lines would keep appearing if it did.
+fn spawn_heartbeat(state: Arc<SharedState>) {
+    tokio::spawn(async move {
+        let started = std::time::Instant::now();
+        let mut ticker = tokio::time::interval(HEARTBEAT_INTERVAL);
+        ticker.tick().await; // interval fires immediately; skip that one
+        loop {
+            ticker.tick().await;
+            let summary = {
+                let devices = state.devices.lock().unwrap();
+                if devices.is_empty() {
+                    "no devices configured".to_string()
+                } else {
+                    devices
+                        .iter()
+                        .map(|(mac, device)| {
+                            let status = if device.connected {
+                                "connected"
+                            } else {
+                                "waiting"
+                            };
+                            format!("{mac}={status}")
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                }
+            };
+            info!(
+                "heartbeat: worker alive {}s, {summary}",
+                started.elapsed().as_secs()
+            );
+        }
+    });
+}
+
 async fn run(
     mut config: Config,
     mut rx: mpsc::UnboundedReceiver<Command>,
     state: Arc<SharedState>,
 ) {
+    spawn_heartbeat(state.clone());
     let session = match open_session().await {
         Ok(s) => Arc::new(s),
         Err(err) => {
