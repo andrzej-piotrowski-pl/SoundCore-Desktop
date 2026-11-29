@@ -142,9 +142,13 @@ fn apply_tlv<'a, E: ParseError<&'a [u8]> + ContextError<&'a [u8]>>(
                 packet.case_firmware_version = d1204::structures::CaseFirmwareVersion(version);
             }
         }
+        // Case battery. Goes through the same sentinel handling as the
+        // earbuds: this used a bare `.min(100)`, so the 0xFF "unknown" the
+        // other two tags use was reported as a full 100% case instead of an
+        // empty one. Two tags, two answers for the same byte.
         8 => {
             if let Some(&value) = tlv.value.last() {
-                packet.case_battery_level = CaseBatteryLevel(BatteryLevel(value.min(100)));
+                packet.case_battery_level = CaseBatteryLevel(BatteryLevel(scaled_battery(value)));
             }
         }
         11 => {
