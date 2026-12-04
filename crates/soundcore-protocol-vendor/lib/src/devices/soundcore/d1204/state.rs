@@ -21,6 +21,7 @@ pub struct D1204State {
     spatial_audio: d1204::structures::SpatialAudio,
     serial_number: SerialNumber,
     firmware_version: DualFirmwareVersion,
+    case_firmware_version: d1204::structures::CaseFirmwareVersion,
 }
 
 impl D1204State {
@@ -37,6 +38,7 @@ impl D1204State {
             spatial_audio: packet.spatial_audio,
             serial_number: packet.serial_number,
             firmware_version,
+            case_firmware_version: packet.case_firmware_version,
         }
     }
 }

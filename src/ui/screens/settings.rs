@@ -89,8 +89,91 @@ pub fn render(
                 .gap(px(14.))
                 .child(section("GENERAL", general))
                 .child(section("SYSTEM", system))
+                .child(section("MAINTENANCE", maintenance_rows()))
                 .child(section("DEVELOPER", vec![protocol_lab_row(&view)])),
         )
+}
+
+/// A tappable maintenance action, styled like `protocol_lab_row`.
+///
+/// These mirror the tray's Reconnect / Restart items. The tray is not always
+/// reachable - GNOME needs an AppIndicator extension for it to appear at all -
+/// so the same recovery actions need a home inside the window.
+fn action_button(
+    id: &'static str,
+    title: &'static str,
+    subtitle: &'static str,
+    on_click: impl Fn(&mut gpui::App) + 'static,
+) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .w_full()
+        .px_3()
+        .py(px(10.))
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .hover(|st| st.bg(theme::hover_subtle()))
+        .cursor_pointer()
+        .on_click(move |_, _, cx| on_click(cx))
+        .child(
+            div()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_color(theme::foreground())
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .text_size(px(10.))
+                        .text_color(theme::muted())
+                        .text_ellipsis()
+                        .child(subtitle),
+                ),
+        )
+        .child(chevron_right(16., theme::muted()))
+}
+
+fn maintenance_rows() -> Vec<gpui::Stateful<gpui::Div>> {
+    vec![
+        action_button(
+            "settings-reconnect",
+            "Reconnect device",
+            "Re-establish the Bluetooth link without restarting",
+            |_cx| {
+                let _ = crate::state()
+                    .worker
+                    .tx
+                    .send(crate::services::worker::Command::Reconnect);
+            },
+        ),
+        action_button(
+            "settings-open-log",
+            "Open log",
+            "Show soundcore.log in your default viewer",
+            |_cx| crate::open_log_file(),
+        ),
+        action_button(
+            "settings-diagnostics",
+            "Export diagnostics",
+            "Write a shareable report of app, system and device state",
+            |_cx| crate::export_diagnostics(),
+        ),
+        action_button(
+            "settings-restart",
+            "Restart app",
+            "Relaunch if the app stops responding",
+            crate::restart_app,
+        ),
+    ]
 }
 
 fn protocol_lab_row(view: &Entity<RootView>) -> gpui::Stateful<gpui::Div> {

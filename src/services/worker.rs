@@ -170,6 +170,8 @@ pub enum Command {
         mac: MacAddr6,
         model: DeviceModel,
     },
+    /// Ask BlueZ to re-establish the ACL link to every configured device.
+    Reconnect,
     Quit,
 }
 
@@ -216,11 +218,66 @@ impl DeviceTasks {
     }
 }
 
+/// How often the worker writes its liveness line. Short enough that "is it
+/// stuck?" is answerable in one glance rather than a minute's wait.
+const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(20);
+
+/// Periodic one-line status for the log file.
+///
+/// The worker spends almost all its time parked - waiting on a device command,
+/// on a reconnect backoff, or inside a connected session - so a quiet log is
+/// normal and says nothing about whether the process is healthy. This gives
+/// the log a pulse: if `heartbeat` lines stop arriving while the process is
+/// still up, the worker runtime is wedged and restarting the app is warranted.
+/// It ticks independently of any device, so it keeps reporting with nothing
+/// connected.
+///
+/// Note it only covers the worker runtime. The GPUI main thread can hang
+/// separately, and these lines would keep appearing if it did.
+fn spawn_heartbeat(state: Arc<SharedState>) {
+    tokio::spawn(async move {
+        let started = std::time::Instant::now();
+        let mut ticker = tokio::time::interval(HEARTBEAT_INTERVAL);
+        // The first tick fires immediately and is kept: a freshly started app
+        // would otherwise show nothing for a full minute, which is exactly
+        // when someone is looking to see whether it came up at all.
+        loop {
+            ticker.tick().await;
+            let summary = {
+                let devices = state.devices.lock().unwrap();
+                if devices.is_empty() {
+                    // Empty at startup before the per-device tasks register,
+                    // and whenever nothing is configured. Do not claim which.
+                    "no device state yet".to_string()
+                } else {
+                    devices
+                        .iter()
+                        .map(|(mac, device)| {
+                            let status = if device.connected {
+                                "connected"
+                            } else {
+                                "waiting"
+                            };
+                            format!("{mac}={status}")
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                }
+            };
+            info!(
+                "heartbeat: worker alive {}s, {summary}",
+                started.elapsed().as_secs()
+            );
+        }
+    });
+}
+
 async fn run(
     mut config: Config,
     mut rx: mpsc::UnboundedReceiver<Command>,
     state: Arc<SharedState>,
 ) {
+    spawn_heartbeat(state.clone());
     let session = match open_session().await {
         Ok(s) => Arc::new(s),
         Err(err) => {
@@ -284,6 +341,21 @@ async fn run(
                             Err(err) => set_device_state(&state, mac, |s| {
                                 s.message = format!("pair failed: {err}");
                             }),
+                        }
+                    }
+                    Command::Reconnect => {
+                        // Every configured device: the user reaches for this
+                        // when "it stopped working", not per-device.
+                        let macs = config
+                            .devices
+                            .iter()
+                            .filter_map(|device| MacAddr6::from_str(device.mac_address.trim()).ok())
+                            .collect::<Vec<_>>();
+                        if macs.is_empty() {
+                            info!("reconnect: no configured devices");
+                        }
+                        for mac in macs {
+                            reconnect_link(mac).await;
                         }
                     }
                     Command::Quit => {
@@ -773,6 +845,62 @@ async fn is_device_still_connected(mac: MacAddr6) -> bool {
     })
     .await
     .unwrap_or(true)
+}
+
+/// Ask BlueZ to bring the ACL link to `mac` back up.
+///
+/// The connect loop only ever attaches to a link the OS has already
+/// established, so when one dies underneath it - a suspend/resume cycle resets
+/// the RFCOMM socket - it retries the vendor channel against a dead link and
+/// gets `br-connection-refused` indefinitely. This is the piece it cannot do
+/// for itself: the equivalent of `bluetoothctl connect`, which clears that
+/// state immediately.
+///
+/// Best-effort. Errors are logged, not surfaced: the device may simply be out
+/// of range or asleep, and the connect loop keeps its own backoff either way.
+#[cfg(target_os = "linux")]
+async fn reconnect_link(mac: MacAddr6) {
+    let session = match SESSION.get_or_try_init(|| bluer::Session::new()).await {
+        Ok(session) => session,
+        Err(err) => {
+            warn!("reconnect: bluer session unavailable: {err}");
+            return;
+        }
+    };
+    let adapter_names = match session.adapter_names().await {
+        Ok(names) => names,
+        Err(err) => {
+            warn!("reconnect: failed to list bluetooth adapters: {err}");
+            return;
+        }
+    };
+    for name in adapter_names {
+        let Ok(adapter) = session.adapter(&name) else {
+            continue;
+        };
+        let Ok(device) = adapter.device(mac.into()) else {
+            continue;
+        };
+        if device.is_connected().await.unwrap_or(false) {
+            info!("reconnect: {mac} already linked on {name}");
+            return;
+        }
+        match device.connect().await {
+            Ok(()) => {
+                info!("reconnect: {mac} linked on {name}");
+                return;
+            }
+            Err(err) => warn!("reconnect: {mac} on {name} failed: {err}"),
+        }
+    }
+}
+
+/// No BlueZ equivalent elsewhere yet, so this is a stub - but it warns rather
+/// than succeeding silently. The Reconnect button is offered on every platform
+/// and would otherwise look broken with nothing in the log to explain it.
+#[cfg(not(target_os = "linux"))]
+async fn reconnect_link(mac: MacAddr6) {
+    warn!("reconnect: not implemented on this platform, {mac} left untouched");
 }
 
 /// Linux: BlueZ connection state via bluer (D-Bus property reads, no RFCOMM

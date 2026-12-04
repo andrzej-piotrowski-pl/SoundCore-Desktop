@@ -45,6 +45,7 @@ pub struct D1204StateUpdatePacket {
     pub firmware_version_left: Option<FirmwareVersion>,
     pub firmware_version_right: Option<FirmwareVersion>,
     pub serial_number: SerialNumber,
+    pub case_firmware_version: d1204::structures::CaseFirmwareVersion,
 }
 
 impl Default for D1204StateUpdatePacket {
@@ -59,6 +60,7 @@ impl Default for D1204StateUpdatePacket {
             firmware_version_left: None,
             firmware_version_right: None,
             serial_number: SerialNumber::default(),
+            case_firmware_version: Default::default(),
         }
     }
 }
@@ -84,7 +86,11 @@ fn scaled_battery(raw: u8) -> u8 {
 
 fn apply_battery_side(side: &mut SingleBattery, value: &[u8]) {
     if let Some(&charging) = value.first() {
-        side.is_charging = if charging == 1 {
+        // Any non-zero flag means charging. This was `== 1`, which missed the
+        // 0x80 the earbuds report while sitting in the case - charging showed
+        // as "No" for the whole time they were on charge. Captured as
+        // tag 3 = [0x80, 0x64].
+        side.is_charging = if charging != 0 {
             IsBatteryCharging::Yes
         } else {
             IsBatteryCharging::No
@@ -129,9 +135,20 @@ fn apply_tlv<'a, E: ParseError<&'a [u8]> + ContextError<&'a [u8]>>(
                 packet.serial_number = serial_number;
             }
         }
+        // Tag 9 is the charging case's own firmware, same "MM.mm" encoding as
+        // tags 5 and 6. Captured as "01.48".
+        9 => {
+            if let Ok((_, version)) = FirmwareVersion::take::<E>(tlv.value) {
+                packet.case_firmware_version = d1204::structures::CaseFirmwareVersion(version);
+            }
+        }
+        // Case battery. Goes through the same sentinel handling as the
+        // earbuds: this used a bare `.min(100)`, so the 0xFF "unknown" the
+        // other two tags use was reported as a full 100% case instead of an
+        // empty one. Two tags, two answers for the same byte.
         8 => {
             if let Some(&value) = tlv.value.last() {
-                packet.case_battery_level = CaseBatteryLevel(BatteryLevel(value.min(100)));
+                packet.case_battery_level = CaseBatteryLevel(BatteryLevel(scaled_battery(value)));
             }
         }
         11 => {

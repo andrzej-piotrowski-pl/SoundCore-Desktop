@@ -57,6 +57,23 @@ where
                     fl!("no")
                 },
             },
+            // Tag 37 high nibble: the ANC strength the earbuds settled on by
+            // themselves. Read-only - ManualNoiseCanceling is the one the user
+            // sets; this reports what adaptive mode actually chose.
+            SoundModeSetting::AdaptiveNoiseCancelingSensitivityLevel => Setting::Information {
+                value: sound_modes.anc_option_auto.to_string(),
+                translated_value: sound_modes.anc_option_auto.to_string(),
+            },
+            // Tag 36 byte 1: nonzero while the earbuds are picking the ANC
+            // level from the environment rather than holding the manual one.
+            SoundModeSetting::EnvironmentDetection => Setting::Information {
+                value: (sound_modes.anc_automation_mode != 0).to_string(),
+                translated_value: if sound_modes.anc_automation_mode != 0 {
+                    fl!("yes")
+                } else {
+                    fl!("no")
+                },
+            },
         })
     }
 
@@ -83,7 +100,11 @@ where
             SoundModeSetting::WindNoiseSuppression => {
                 sound_modes.wind_noise.is_suppression_enabled = value.try_as_bool()?;
             }
-            SoundModeSetting::AdaptiveNoiseCanceling => return Err(SettingHandlerError::ReadOnly),
+            SoundModeSetting::AdaptiveNoiseCanceling
+            | SoundModeSetting::AdaptiveNoiseCancelingSensitivityLevel
+            | SoundModeSetting::EnvironmentDetection => {
+                return Err(SettingHandlerError::ReadOnly);
+            }
         }
         Ok(())
     }
